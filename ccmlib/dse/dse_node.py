@@ -26,10 +26,10 @@ import signal
 import subprocess
 
 import yaml
-from distutils.version import LooseVersion
 
 from ccmlib import common, extension, node
 from ccmlib.node import Node, handle_external_tool_process
+from ccmlib.version import LooseVersion
 
 
 class DseNode(Node):
@@ -88,8 +88,9 @@ class DseNode(Node):
         return self.make_dse_env(self.get_install_dir(), self.get_path(), self.ip_addr)
 
     def node_setup(self, version, verbose):
-        from ccmlib.dse.dse_cluster import setup_dse
-        dir, v = setup_dse(version, self.cluster.dse_username, self.cluster.dse_password, verbose=verbose)
+        from ccmlib.dse.dse_cluster import get_dse_credentials, setup_dse
+        username, password = get_dse_credentials(self.cluster)
+        dir, v = setup_dse(version, username, password, verbose=verbose)
         return dir
 
     def address_for_version(self, version):

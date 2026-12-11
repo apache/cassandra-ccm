@@ -27,7 +27,6 @@ import subprocess
 import tarfile
 import tempfile
 from argparse import ArgumentError
-from distutils.version import LooseVersion
 from six.moves import urllib
 
 from ccmlib import common, repository
@@ -35,6 +34,7 @@ from ccmlib.cluster import Cluster
 from ccmlib.common import rmdirs
 from ccmlib.common import ArgumentError
 from ccmlib.dse.dse_node import DseNode
+from ccmlib.version import LooseVersion
 
 try:
     import ConfigParser
@@ -101,6 +101,8 @@ class DseCluster(Cluster):
 
 
     def __init__(self, path, name, partitioner=None, install_dir=None, create_directory=True, version=None, verbose=False, derived_cassandra_version=None, options=None):
+        self.dse_username = None
+        self.dse_password = None
         self.load_credentials_from_file(options.dse_credentials_file if options else None)
         if options and options.dse_username:
             self.dse_username = options.dse_username
@@ -113,29 +115,19 @@ class DseCluster(Cluster):
         super(DseCluster, self).__init__(path, name, partitioner, install_dir, create_directory, version, verbose, options=options)
 
     def load_from_repository(self, version, verbose):
-        if self.opscenter is not None:
-            odir = setup_opscenter(self.opscenter, self.dse_username, self.dse_password, verbose)
+        username, password = get_dse_credentials(self)
+        if getattr(self, 'opscenter', None) is not None:
+            odir = setup_opscenter(self.opscenter, username, password, verbose)
             target_dir = os.path.join(self.get_path(), 'opscenter')
             shutil.copytree(odir, target_dir)
-        return setup_dse(version, self.dse_username, self.dse_password, verbose)
+        return setup_dse(version, username, password, verbose)
 
     def load_credentials_from_file(self, dse_credentials_file):
-        # Use .dse.ini if it exists in the default .ccm directory.
-        if dse_credentials_file is None:
-            creds_file = os.path.join(common.get_default_path(), '.dse.ini')
-            if os.path.isfile(creds_file):
-                dse_credentials_file = creds_file
-
-        if dse_credentials_file is not None:
-            parser = ConfigParser.RawConfigParser()
-            parser.read(dse_credentials_file)
-            if parser.has_section('dse_credentials'):
-                if parser.has_option('dse_credentials', 'dse_username'):
-                    self.dse_username = parser.get('dse_credentials', 'dse_username')
-                if parser.has_option('dse_credentials', 'dse_password'):
-                    self.dse_password = parser.get('dse_credentials', 'dse_password')
-            else:
-                common.warning("{} does not contain a 'dse_credentials' section.".format(dse_credentials_file))
+        username, password = _read_credentials_from_file(dse_credentials_file)
+        if username is not None:
+            self.dse_username = username
+        if password is not None:
+            self.dse_password = password
 
     def get_seeds(self):
         return [s.network_interfaces['storage'][0] if isinstance(s, DseNode) else s for s in self.seeds]
@@ -171,7 +163,7 @@ class DseCluster(Cluster):
         super(DseCluster, self).remove(node=node, gently=self._misc_config_options.get('enable_aoss', False))
 
     def cassandra_version(self):
-        if self._cassandra_version is None:
+        if getattr(self, '_cassandra_version', None) is None:
             self._cassandra_version = get_dse_cassandra_version(self.get_install_dir())
         return self._cassandra_version
 
@@ -227,6 +219,35 @@ class DseCluster(Cluster):
                     f.write('seed_hosts = %s\n' % node_ip)
                     f.write('api_port = %s\n' % node_port)
                     f.close()
+
+
+def _read_credentials_from_file(dse_credentials_file):
+    username = None
+    password = None
+    # Use .dse.ini if it exists in the default .ccm directory.
+    if dse_credentials_file is None:
+        creds_file = os.path.join(common.get_default_path(), '.dse.ini')
+        if os.path.isfile(creds_file):
+            dse_credentials_file = creds_file
+
+    if dse_credentials_file is not None:
+        parser = ConfigParser.RawConfigParser()
+        parser.read(dse_credentials_file)
+        if parser.has_section('dse_credentials'):
+            if parser.has_option('dse_credentials', 'dse_username'):
+                username = parser.get('dse_credentials', 'dse_username')
+            if parser.has_option('dse_credentials', 'dse_password'):
+                password = parser.get('dse_credentials', 'dse_password')
+        else:
+            common.warning("{} does not contain a 'dse_credentials' section.".format(dse_credentials_file))
+    return (username, password)
+
+
+def get_dse_credentials(cluster):
+    # Upgrade tests can switch cluster.__class__ or node.__class__ without running DseCluster.__init__.
+    if not hasattr(cluster, 'dse_username'):
+        cluster.dse_username, cluster.dse_password = _read_credentials_from_file(None)
+    return (cluster.dse_username, cluster.dse_password)
 
 
 def setup_dse(version, username, password, verbose=False):

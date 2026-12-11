@@ -22,12 +22,21 @@ import os
 import shutil
 import yaml
 
-from distutils.version import LooseVersion
 from six.moves import urllib, xrange
 
 from ccmlib import common, node
 from ccmlib.node import Node
+from ccmlib.version import LooseVersion
 
+
+
+def get_hcd_home(install_dir):
+    """
+    The directory holding HCD's bin/ and resources/. A binary distribution is laid out directly under the
+    install dir, whereas a source build puts it under distribution/hcd/target/hcd.
+    """
+    built = os.path.join(install_dir, 'distribution', 'hcd', 'target', 'hcd')
+    return built if os.path.isdir(built) else install_dir
 
 
 class HcdNode(Node):
@@ -62,7 +71,7 @@ class HcdNode(Node):
         super(HcdNode, self).__init__(name, cluster, auto_bootstrap, thrift_interface, storage_interface, jmx_port, remote_debug_port, initial_token, save, binary_interface, byteman_port, environment_variables=environment_variables, derived_cassandra_version=derived_cassandra_version, **kwargs)
 
     def get_install_cassandra_root(self):
-        return os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra')
+        return os.path.join(get_hcd_home(self.get_install_dir()), 'resources', 'cassandra')
 
     def get_node_cassandra_root(self):
         return os.path.join(self.get_path(), 'resources', 'cassandra')
@@ -74,10 +83,10 @@ class HcdNode(Node):
         return os.path.join(self.get_path(), 'resources', 'cassandra', 'conf')
 
     def get_tool(self, toolname):
-        return common.join_bin(os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra'), 'bin', toolname)
+        return common.join_bin(self.get_install_cassandra_root(), 'bin', toolname)
 
     def get_tool_args(self, toolname):
-        return [common.join_bin(os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra'), 'bin', toolname)]
+        return [common.join_bin(self.get_install_cassandra_root(), 'bin', toolname)]
 
     def get_env(self):
         env = self.make_hcd_env(self.get_install_dir(), self.get_path())
@@ -89,12 +98,13 @@ class HcdNode(Node):
         return env
 
     def node_setup(self, version, verbose):
-        from ccmlib.hcd.hcd_cluster import setup_hcd
-        dir, v = setup_hcd(version, verbose=verbose)
+        from ccmlib.hcd.hcd_cluster import get_hcd_credentials, setup_hcd
+        username, password = get_hcd_credentials(self.cluster)
+        dir, v = setup_hcd(version, username, password, verbose=verbose)
         return dir
 
     def get_launch_bin(self):
-        cdir = os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd')
+        cdir = get_hcd_home(self.get_install_dir())
         launch_bin = common.join_bin(cdir, 'bin', 'hcd')
         shutil.copy(launch_bin, self.get_bin_dir())
         return common.join_bin(self.get_path(), 'bin', 'hcd')
@@ -104,7 +114,7 @@ class HcdNode(Node):
 
     def copy_config_files(self):
         for product in ['hcd', 'cassandra']:
-            src_conf = os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', product, 'conf')
+            src_conf = os.path.join(get_hcd_home(self.get_install_dir()), 'resources', product, 'conf')
             dst_conf = os.path.join(self.get_path(), 'resources', product, 'conf')
             if not os.path.isdir(src_conf):
                 continue
@@ -117,11 +127,11 @@ class HcdNode(Node):
         cassandra_bin_dir = os.path.join(self.get_path(), 'resources', 'cassandra', 'bin')
         shutil.rmtree(cassandra_bin_dir, ignore_errors=True)
         os.makedirs(cassandra_bin_dir)
-        common.copy_directory(os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra', 'bin'), cassandra_bin_dir)
-        if os.path.exists(os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra', 'tools')):
+        common.copy_directory(os.path.join(self.get_install_cassandra_root(), 'bin'), cassandra_bin_dir)
+        if os.path.exists(os.path.join(self.get_install_cassandra_root(), 'tools')):
             cassandra_tools_dir = os.path.join(self.get_path(), 'resources', 'cassandra', 'tools')
             shutil.rmtree(cassandra_tools_dir, ignore_errors=True)
-            shutil.copytree(os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra', 'tools'), cassandra_tools_dir)
+            shutil.copytree(os.path.join(self.get_install_cassandra_root(), 'tools'), cassandra_tools_dir)
         self.export_hcd_home_in_hcd_env_sh()
 
 
@@ -144,7 +154,7 @@ class HcdNode(Node):
             for line in buf:
                 out_file.write(line)
                 if line == "# This is here so the installer can force set HCD_HOME\n":
-                    out_file.write("HCD_HOME=" + os.path.join(self.get_install_dir(), 'distribution', 'hcd' , 'target', 'hcd') + "\nexport HCD_HOME\n")
+                    out_file.write("HCD_HOME=" + get_hcd_home(self.get_install_dir()) + "\nexport HCD_HOME\n")
 
 
     def _get_directories(self):
@@ -160,9 +170,9 @@ class HcdNode(Node):
         env['MAX_HEAP_SIZE'] = os.environ.get('CCM_MAX_HEAP_SIZE', '500M')
         env['HEAP_NEWSIZE'] = os.environ.get('CCM_HEAP_NEWSIZE', '50M')
         env['MAX_DIRECT_MEMORY'] = os.environ.get('CCM_MAX_DIRECT_SIZE', '2048M')
-        env['HCD_HOME'] = os.path.join(install_dir, 'distribution', 'hcd' , 'target', 'hcd')
+        env['HCD_HOME'] = get_hcd_home(install_dir)
         env['HCD_CONF'] = os.path.join(node_path, 'resources', 'hcd', 'conf')
-        env['CASSANDRA_HOME'] = os.path.join(install_dir, 'distribution', 'hcd' , 'target', 'hcd', 'resources', 'cassandra')
+        env['CASSANDRA_HOME'] = os.path.join(get_hcd_home(install_dir), 'resources', 'cassandra')
         env['CASSANDRA_CONF'] = os.path.join(node_path, 'resources', 'cassandra', 'conf')
         env['HCD_LOG_ROOT'] = os.path.join(node_path, 'logs', 'hcd')
         env['CASSANDRA_LOG_DIR'] = os.path.join(node_path, 'logs')
