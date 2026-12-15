@@ -20,4 +20,4 @@ six >=1.4.1
 psutil
 packaging
 importlib_metadata>=0.23; python_version < '3.8'
-setuptools[core]; python_version >= '3'
+setuptools[core]; python_version >= '3.12'
