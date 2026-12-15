@@ -619,10 +619,13 @@ class Node(object):
                     if process.returncode != 0:
                         raise RuntimeError()  # Shouldn't reuse RuntimeError but I'm lazy
 
-        with open(log_file) as f:
-            if from_mark:
+        f = open(log_file)
+        try:
+            # a mark beyond the end of the log was taken in a file that has been rolled over since
+            if from_mark and from_mark <= os.fstat(f.fileno()).st_size:
                 f.seek(from_mark)
 
+            rolled_over = False
             while True:
                 # First, if we have a process to check, then check it.
                 # Skip on Windows - stdout/stderr is cassandra.bat
@@ -645,6 +648,15 @@ class Node(object):
                             tofind.remove(e)
                             if len(tofind) == 0:
                                 return matchings[0] if isinstance(exprs, string_types) else matchings
+                elif rolled_over:
+                    # the old file has been read to its end, continue with the new one
+                    f.close()
+                    f = open(log_file)
+                    rolled_over = False
+                elif _is_rolled_over(f, log_file):
+                    # the log was rolled over (e.g. by logback at midnight); re-read the old file
+                    # before switching, it may have got lines after the readline above
+                    rolled_over = True
                 else:
                     # wait for the situation to clarify, either stop or just a pause in log production
                     time.sleep(1)
@@ -672,6 +684,8 @@ class Node(object):
                                 common.debug("{pid} or its child process terminated. watch_for_logs() for {l} will not continue.".format(
                                     pid=process.pid, l=[e.pattern for e in tofind]))
                                 return None
+        finally:
+            f.close()
 
     def watch_log_for_no_errors(self, exprs, from_mark=None, timeout=600, process=None, verbose=False, filename='system.log'):
         """
@@ -2405,6 +2419,18 @@ def _grep_log_for_errors(log):
                     break
 
     return matches
+
+
+def _is_rolled_over(f, log_file):
+    """
+    Whether log_file is no longer the file open as f, i.e. it was renamed and a new one created.
+    """
+    try:
+        current = os.stat(log_file)
+    except OSError:
+        return False  # renamed, but the new file is not created yet
+    opened = os.fstat(f.fileno())
+    return (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino)
 
 
 def handle_external_tool_process(process, cmd_args):
