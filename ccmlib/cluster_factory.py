@@ -72,6 +72,12 @@ class ClusterFactory():
 
         for node_name in node_list:
             cluster.nodes[node_name] = Node.load(cluster_path, node_name, cluster)
+
+        # A later node setdir rewrites its topology file from this in-memory map.
+        topology = cluster._get_topology()
+        for node in cluster.nodes.values():
+            node._topology = topology
+
         for seed in seed_list:
             cluster.seeds.append(seed)
 
