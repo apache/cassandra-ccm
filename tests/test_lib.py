@@ -27,6 +27,7 @@ from six import StringIO
 
 import ccmlib
 from ccmlib.cluster import Cluster
+from ccmlib.cluster_factory import ClusterFactory
 from ccmlib.common import _update_java_version, get_supported_jdk_versions_from_dist, get_supported_jdk_versions, get_available_jdk_versions
 from ccmlib.node import NodeError
 from ccmlib.version import LooseVersion
@@ -222,6 +223,33 @@ class TestUpdateJavaVersion(ccmtest.Tester):
         # fail if home and path are inconsistent
         self._test_java_selection_fail("The version of java available on PATH 8 does not match the Java version of the distribution provided via JAVA_HOME 11", path_version=8, home_version=11, explicit_version=None, cassandra_versions=self.all_versions)
         self._test_java_selection_fail("JAVA_HOME must be defined if java command is available on the PATH", path_version=8, home_version=None, explicit_version=None, cassandra_versions=self.all_versions)
+
+
+@pytest.mark.skipif(ccmlib.common.is_win(), reason="Fixture uses the Unix Cassandra launcher")
+def test_node_setdir_preserves_topology_after_reload(tmp_path):
+    def installation(version):
+        root = tmp_path / version
+        (root / 'bin').mkdir(parents=True)
+        (root / '0.version.txt').write_text(version)
+        conf = root / 'conf'
+        conf.mkdir()
+        (conf / 'cassandra.yaml').write_text('seed_provider: [{parameters: [{seeds: ""}]}]\n')
+        (conf / 'cassandra-env.sh').touch()
+        (conf / 'logback.xml').touch()
+        (conf / 'logback-tools.xml').touch()
+        return str(root)
+
+    cluster = Cluster(str(tmp_path), 'test', install_dir=installation('3.11.3'))
+    cluster.populate([1, 1], use_vnodes=False)
+    topology = tmp_path / 'test' / 'node2' / 'conf' / 'cassandra-topology.properties'
+    expected = topology.read_text()
+    assert '127.0.0.2=dc2:r1' in expected
+
+    reloaded = ClusterFactory.load(str(tmp_path), 'test')
+    reloaded.nodes['node2'].set_install_dir(install_dir=installation('3.11.4'))
+
+    assert topology.read_text() == expected
+
 
 @pytest.mark.skip(reason="this test is starting nodes - it needs to be refactored to use mocks instead")
 class TestCCMLib(ccmtest.Tester):

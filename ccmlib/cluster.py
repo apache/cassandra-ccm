@@ -808,11 +808,15 @@ class Cluster(object):
         for node, p, _ in started:
             node._update_pid(p)
 
-    def __update_topology_files(self):
+    def _get_topology(self):
         dcs = [('default', 'dc1')]
         for node in self.nodelist():
             if node.data_center is not None:
                 dcs.append((node.address(), node.data_center))
+        return dcs
+
+    def __update_topology_files(self):
+        dcs = self._get_topology()
         for node in self.nodelist():
             node.update_topology(dcs)
 
