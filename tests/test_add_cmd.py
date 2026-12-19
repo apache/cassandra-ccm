@@ -40,3 +40,10 @@ def test_add_without_a_cluster_type_flag_is_unchanged():
     assert args == ['node2']
     assert not options.dse_node
     assert not options.hcd_node
+
+
+@pytest.mark.parametrize('flags,expected', [([], '0'), (['-r', '5005'], '5005')])
+def test_add_enables_remote_debugging_only_when_requested(flags, expected):
+    options, _ = ClusterAddCmd().get_parser().parse_args(flags + ARGS)
+
+    assert options.remote_debug_port == expected
