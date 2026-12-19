@@ -15,16 +15,38 @@
 # limitations under the License.
 
 
+import os
 import unittest
 from mock import patch
 
 from ccmlib.version import LooseVersion
 
 from ccmlib import common
-from . import ccmtest
+from . import TEST_DIR, ccmtest
 
 
 class TestCommon(ccmtest.Tester):
+
+    @patch('ccmlib.common.is_win', return_value=True)
+    @patch.dict(os.environ, {'PATH': TEST_DIR})
+    def test_windows_ant_launchers(self, mock_is_win):
+        for launcher in ('ant.bat', 'ant.exe'):
+            path = os.path.join(TEST_DIR, launcher)
+            with open(path, 'w'):
+                pass
+            try:
+                os.chmod(path, 0o755)
+                common.check_win_requirements()
+                self.assertEqual(common.platform_binary('ant'), os.path.abspath(path))
+            finally:
+                os.remove(path)
+        self.assertEqual(common.platform_binary('nodetool'), 'nodetool.bat')
+
+    @patch('ccmlib.common.is_win', return_value=True)
+    @patch.dict(os.environ, {'PATH': ''})
+    def test_windows_requires_ant(self, mock_is_win):
+        with self.assertRaises(SystemExit):
+            common.check_win_requirements()
 
     def test_normalize_interface(self):
         normalized = common.normalize_interface(('::1', 9042))

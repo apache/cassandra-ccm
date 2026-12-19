@@ -436,14 +436,21 @@ def make_cassandra_env(install_dir, node_path, update_conf=True):
     return env
 
 
+def _find_windows_ant():
+    for directory in os.environ.get('PATH', '').split(os.pathsep):
+        if not directory:
+            continue
+        for launcher in ('ant.bat', 'ant.exe'):
+            path = os.path.join(directory.strip('"'), launcher)
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return os.path.abspath(path)
+    return None
+
+
 def check_win_requirements():
     if is_win():
-        # Make sure ant.bat is in the path and executable before continuing
-        try:
-            subprocess.Popen('ant.bat', stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        except Exception:
-            sys.exit(
-                "ERROR!  Could not find or execute ant.bat.  Please fix this before attempting to run ccm on Windows.")
+        if not _find_windows_ant():
+            sys.exit("ERROR!  Could not find ant.bat or ant.exe on PATH.")
 
         # Confirm matching architectures
         # 32-bit python distributions will launch 32-bit cmd environments, losing PowerShell execution privileges on a 64-bit system
@@ -489,6 +496,8 @@ def join_bin(root, dir, executable):
 
 
 def platform_binary(input):
+    if input == 'ant' and is_win():
+        return _find_windows_ant() or 'ant.bat'
     return input + ".bat" if is_win() else input
 
 
