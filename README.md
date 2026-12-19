@@ -207,7 +207,8 @@ If you would like to connect to your Cassandra nodes with a remote debugger you 
 That will populate 3 nodes on IP 127.0.0.[1, 2, 3] setting up the remote debugging on ports 2100, 2200 and 2300.
 The main thread will not be suspended so you don't have to connect with a remote debugger to start a node.
 
-Alternatively you can also specify a remote port with the `-r` (or `--remote-debug-port`) flag while adding a node
+Nodes added with `ccm add` have remote debugging disabled by default.
+To enable it, specify a unique port for each node with `-r` (or `--remote-debug-port`):
 
     ccm add node4 -r 5005 -i 127.0.0.4 -j 7400 -b
 
